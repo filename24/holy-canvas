@@ -3,7 +3,7 @@ import {Box, Text, useApp} from 'ink';
 import FileBrowserView from '../components/file-browser.js';
 import {CanvasClient} from '../api/client.js';
 import {listCourses} from '../api/courses.js';
-import {listCourseFiles, listCourseFolders} from '../api/files.js';
+import {listCourseFilesWithStatus, listCourseFolders} from '../api/files.js';
 import {getConfig, isConfigured} from '../config/store.js';
 import {outputJson} from '../utils/formatter.js';
 import {t} from '../i18n/index.js';
@@ -46,12 +46,14 @@ export default function FilesCommand({
 				const results = [];
 				for (const c of courses) {
 					try {
-						const files = await listCourseFiles(client, c.id);
+						const {files, unavailableVideoCount} =
+							await listCourseFilesWithStatus(client, c.id);
 						const folders = await listCourseFolders(client, c.id);
 						results.push({
 							courseId: c.id,
 							courseName: c.name,
 							fileCount: files.length,
+							unavailableVideoCount,
 							files,
 							folders,
 						});

@@ -3,7 +3,7 @@
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20macOS-lightgrey.svg)](#installation)
 [![Runtime](<https://img.shields.io/badge/Node.js-Not%20Required%20(Standalone)-brightgreen.svg>)](#installation)
-[![Version](https://img.shields.io/badge/version-1.0.0-informational.svg)](package.json)
+[![Version](https://img.shields.io/badge/version-1.1.0-informational.svg)](package.json)
 [![i18n](https://img.shields.io/badge/i18n-en%20%7C%20ko%20%7C%20es%20%7C%20ja%20%7C%20zh-orange.svg)](#internationalization-i18n)
 
 > **Next-generation Canvas LMS terminal client (TUI / CLI)**  
@@ -45,6 +45,7 @@
 - **Quiz Submissions (`quizzes`)**: Review submitted quizzes, kept scores vs. points possible, and completion dates.
 - **Smart File Downloads & Sync (`files`)**:
   - Bulk download all course files across all enrolled classes at once.
+  - Download LearningX lecture videos as MP4 (original or available playback copy) alongside course files.
   - Interactive file browser with keyboard multi-selection (`Space` to toggle, `a` to select all).
   - Responsive virtual scrolling (windowing) that adapts cleanly to terminal height.
   - Incremental smart sync (`--sync`): Compares local file size and modification time against remote Canvas timestamps, skipping already up-to-date files.
@@ -133,6 +134,7 @@ hcvs setup
 3. The setup wizard validates your credentials with Canvas in real time and stores them securely.
 
 ![Example of API access token](./.github/token-generate-example.png)
+
 ---
 
 ## Usage & Commands

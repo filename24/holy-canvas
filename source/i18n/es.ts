@@ -95,6 +95,7 @@ export const es: Translations = {
 		allCoursesConfirmTitle: 'Confirmar Descarga de Todos los Cursos',
 		targetCoursesCount: 'Cursos de destino',
 		collectedFilesCount: 'Archivos recopilados',
+		unavailableVideos: 'video(s) inaccesibles no se descargarán.',
 		saveLocation: 'Ubicación de guardado',
 		syncModeLabel: 'Modo de sincronización',
 		syncModeOn:
@@ -109,6 +110,7 @@ export const es: Translations = {
 		downloadingTitle: 'Descargando archivos...',
 		downloadComplete: 'Descarga Completada!',
 		filesSavedIn: 'archivos guardados en',
+		failedDownloads: 'archivo(s) no se pudieron descargar.',
 		moreAbove: 'archivo(s) más arriba (RePág)',
 		moreBelow: 'archivo(s) más abajo (AvPág)',
 	},

@@ -1,6 +1,8 @@
 import {createWriteStream} from 'node:fs';
-import {mkdir} from 'node:fs/promises';
+import {mkdir, open, rename, unlink} from 'node:fs/promises';
+import {randomUUID} from 'node:crypto';
 import {dirname, join} from 'node:path';
+import {pipeline} from 'node:stream/promises';
 import type {CanvasFile, Folder} from '../types/canvas.js';
 
 export interface DownloadProgress {
@@ -20,7 +22,8 @@ export interface DownloadItem {
 }
 
 export function sanitizeFolderName(name: string): string {
-	return name.replace(/[/\\?%*:|"<>]/g, '_').trim() || 'course';
+	const clean = name.replace(/[/\\?%*:|"<>]/g, '_').trim();
+	return clean === '.' || clean === '..' ? 'course' : clean || 'course';
 }
 
 export async function downloadFile(
@@ -31,19 +34,21 @@ export async function downloadFile(
 ): Promise<void> {
 	await mkdir(dirname(destPath), {recursive: true});
 
-	const headers: Record<string, string> = {
-		Authorization: `Bearer ${token}`,
-	};
-	if (file.download_headers) {
-		Object.assign(headers, file.download_headers);
-	}
+	const headers = file.download_headers ?? {Authorization: `Bearer ${token}`};
 
 	const response = await fetch(file.url, {
 		headers,
 		redirect: 'follow',
 	});
 
-	if (!response.ok || !response.body) {
+	if (
+		!response.ok ||
+		!response.body ||
+		(file['content-type'] === 'video/mp4' &&
+			/^(text\/|application\/(?:vnd\.apple\.mpegurl|x-mpegurl))/.test(
+				response.headers.get('content-type') ?? '',
+			))
+	) {
 		onProgress?.({
 			fileId: file.id,
 			fileName: file.display_name,
@@ -54,40 +59,66 @@ export async function downloadFile(
 		return;
 	}
 
-	const writer = createWriteStream(destPath);
-	const reader = response.body.getReader();
+	const totalBytes =
+		file.size > 0
+			? file.size
+			: Number(response.headers.get('content-length') ?? 0);
+	const partialPath = `${destPath}.${randomUUID()}.part`;
 	let bytesDownloaded = 0;
 
 	try {
-		while (true) {
-			const {done, value} = await reader.read();
-			if (done) break;
-			writer.write(Buffer.from(value));
-			bytesDownloaded += value.byteLength;
-			onProgress?.({
-				fileId: file.id,
-				fileName: file.display_name,
-				bytesDownloaded,
-				totalBytes: file.size,
-				status: 'downloading',
-			});
+		const reader = response.body.getReader();
+		await pipeline(async function* () {
+			while (true) {
+				const {done, value} = await reader.read();
+				if (done) break;
+				bytesDownloaded += value.byteLength;
+				onProgress?.({
+					fileId: file.id,
+					fileName: file.display_name,
+					bytesDownloaded,
+					totalBytes,
+					status: 'downloading',
+				});
+				yield value;
+			}
+		}, createWriteStream(partialPath));
+		if (
+			file['content-type'] === 'video/mp4' &&
+			totalBytes > 0 &&
+			bytesDownloaded !== totalBytes
+		) {
+			throw new Error('Downloaded file size does not match');
 		}
 
-		writer.end();
+		if (file['content-type'] === 'video/mp4') {
+			const handle = await open(partialPath, 'r');
+			try {
+				const header = Buffer.alloc(8);
+				const {bytesRead} = await handle.read(header, 0, 8, 0);
+				if (bytesRead < 8 || header.toString('ascii', 4) !== 'ftyp') {
+					throw new Error('Downloaded response is not an MP4');
+				}
+			} finally {
+				await handle.close();
+			}
+		}
+
+		await rename(partialPath, destPath);
 		onProgress?.({
 			fileId: file.id,
 			fileName: file.display_name,
 			bytesDownloaded,
-			totalBytes: file.size,
+			totalBytes,
 			status: 'complete',
 		});
 	} catch {
-		writer.end();
+		await unlink(partialPath).catch(() => undefined);
 		onProgress?.({
 			fileId: file.id,
 			fileName: file.display_name,
 			bytesDownloaded,
-			totalBytes: file.size,
+			totalBytes,
 			status: 'error',
 		});
 	}

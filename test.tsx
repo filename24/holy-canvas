@@ -1,7 +1,12 @@
 import test from 'ava';
 import {CanvasClient, CanvasApiError} from './source/api/client.js';
 import {formatBytes, formatDate, truncate} from './source/utils/formatter.js';
-import {buildFolderPaths, sanitizeFolderName} from './source/utils/download.js';
+import {
+	buildFolderPaths,
+	sanitizeFolderName,
+	downloadFile,
+} from './source/utils/download.js';
+import {listLearningXFilesAndFolders} from './source/api/learningx.js';
 import {planSync, planSyncItems} from './source/utils/sync.js';
 import {computeScrollWindow} from './source/utils/scroll.js';
 import {
@@ -22,6 +27,250 @@ import {
 	type SupportedLanguage,
 } from './source/i18n/index.js';
 import type {Folder, CanvasFile} from './source/types/canvas.js';
+
+test.serial('LearningX lists open original MP4 videos', async t => {
+	const originalFetch = globalThis.fetch;
+	globalThis.fetch = async (input, init) => {
+		const url = String(input);
+		if (url.includes('/external_tools?')) {
+			return new Response(JSON.stringify([{id: 1, name: 'LearningX'}]));
+		}
+
+		if (url.includes('sessionless_launch')) {
+			return new Response(
+				JSON.stringify({url: 'https://canvas.test.edu/launch'}),
+			);
+		}
+
+		if (url.endsWith('/launch')) {
+			return new Response(
+				'<form action="https://canvas.test.edu/login"><input name="x" value="y"></form>',
+			);
+		}
+
+		if (url.endsWith('/login')) {
+			return new Response('', {
+				headers: {'set-cookie': 'xn_api_token=test; Path=/'},
+			});
+		}
+
+		if (url.includes('/modules?')) {
+			t.true(url.includes('include_detail=true'));
+			return new Response(
+				JSON.stringify([
+					{
+						module_id: 7,
+						title: 'Week 1',
+						module_items: [
+							{
+								content_id: 11,
+								title: 'Lecture',
+								content_data: {
+									item_content_data: {
+										content_type: 'mp4',
+										content_id: 'video-1',
+										view_url: 'https://lcms.test.edu/em/lecture',
+										original_file_length: 4,
+									},
+								},
+							},
+							{
+								content_id: 12,
+								title: 'Locked',
+								content_data: {
+									item_content_data: {
+										content_type: 'mp4',
+										content_id: 'not_open',
+									},
+								},
+							},
+							{
+								content_id: 13,
+								title: 'No original',
+								content_data: {
+									item_content_data: {
+										content_type: 'mp4',
+										content_id: 'video-2',
+										view_url: 'https://lcms.test.edu/em/missing',
+									},
+								},
+							},
+							{
+								content_id: 14,
+								title: 'Unopened',
+								content_data: {
+									opened: false,
+									item_content_data: {
+										content_type: 'mp4',
+										content_id: 'video-3',
+									},
+								},
+							},
+							{
+								content_id: 15,
+								title: 'Movie',
+								content_data: {
+									item_content_data: {
+										content_type: 'movie',
+										content_id: 'video-4',
+										view_url: 'https://lcms.test.edu/em/movie',
+									},
+								},
+							},
+							{
+								content_id: 16,
+								title: 'Everlec',
+								content_data: {
+									item_content_data: {
+										content_type: 'everlec',
+										content_id: 'video-5',
+										view_url: 'https://lcms.test.edu/em/everlec',
+									},
+								},
+							},
+							{
+								content_id: 17,
+								title: 'Untrusted URL',
+								content_data: {
+									item_content_data: {
+										content_type: 'movie',
+										content_id: 'video-6',
+										view_url: 'https://127.0.0.1/em/video',
+									},
+								},
+							},
+							{
+								content_id: 18,
+								title: 'Other university',
+								content_data: {
+									item_content_data: {
+										content_type: 'movie',
+										content_id: 'video-7',
+										view_url: 'https://lcms.vendor.net/em/video',
+									},
+								},
+							},
+						],
+					},
+				]),
+			);
+		}
+
+		if (url.includes('/contents/video-1')) {
+			return new Response(
+				JSON.stringify({
+					result: {
+						download_url: 'https://media.test.edu/lecture.mp4',
+						extension: 'mp4',
+					},
+				}),
+			);
+		}
+
+		if (url.includes('/contents/video-2')) {
+			return new Response(
+				JSON.stringify({result: {is_original_file_deleted: true}}),
+			);
+		}
+
+		if (url.includes('/contents/video-4')) {
+			return new Response(
+				JSON.stringify({
+					result: {
+						download_url: 'https://media.test.edu/movie.mp4',
+						extension: 'mp4',
+					},
+				}),
+			);
+		}
+
+		if (url.includes('/contents/video-5')) {
+			return new Response(JSON.stringify({result: {extension: 'zip'}}));
+		}
+
+		if (url.includes('/contents/video-7')) {
+			return new Response(
+				JSON.stringify({
+					result: {
+						download_url: 'https://media.vendor.net/lecture.mp4',
+						extension: 'mp4',
+					},
+				}),
+			);
+		}
+
+		if (url.endsWith('/em/everlec')) {
+			return new Response("var contentUri = '/player/content.xml';");
+		}
+
+		if (url.endsWith('/player/content.xml')) {
+			return new Response(
+				'<media_uri method="progressive" target="all">https://vod.test.edu/videos/[MEDIA_FILE]</media_uri><main_media media_id="1">screen.mp4</main_media>',
+			);
+		}
+
+		throw new Error(`Unexpected request: ${url} ${init?.method ?? 'GET'}`);
+	};
+
+	try {
+		const client = new CanvasClient({
+			domain: 'https://canvas.test.edu',
+			token: 'test',
+		});
+		const result = await listLearningXFilesAndFolders(client, 1);
+		t.is(result.files.length, 4);
+		t.is(result.files[0]?.display_name, 'Lecture.mp4');
+		t.is(result.files[0]?.url, 'https://media.test.edu/lecture.mp4');
+		t.is(result.files[0]?.size, 4);
+		t.is(result.files[0]?.folder_id, -7);
+		t.is(result.files[1]?.display_name, 'Movie.mp4');
+		t.is(result.files[2]?.url, 'https://vod.test.edu/videos/screen.mp4');
+		t.is(result.files[3]?.url, 'https://media.vendor.net/lecture.mp4');
+		t.is(result.folders[0]?.files_count, 4);
+		t.is(result.folders[0]?.id, -7);
+		t.is(
+			buildFolderPaths([
+				{...result.folders[0]!, id: 7, full_name: 'Canvas folder'},
+				...result.folders,
+			]).get(7),
+			'Canvas folder',
+		);
+		t.is(result.unavailableVideoCount, 2);
+	} finally {
+		globalThis.fetch = originalFetch;
+	}
+});
+
+test.serial('video downloads reject non-MP4 responses', async t => {
+	const originalFetch = globalThis.fetch;
+	globalThis.fetch = async () =>
+		new Response('{"error":"expired"}', {
+			headers: {'content-type': 'application/json'},
+		});
+
+	try {
+		const statuses: string[] = [];
+		await downloadFile(
+			{
+				id: 1,
+				display_name: 'video.mp4',
+				filename: 'video.mp4',
+				url: 'https://media.test/video',
+				size: 0,
+				'content-type': 'video/mp4',
+				updated_at: '',
+				created_at: '',
+				folder_id: -7,
+			},
+			'/tmp/holy-canvas-invalid-video.mp4',
+			'test',
+			progress => statuses.push(progress.status),
+		);
+		t.is(statuses[statuses.length - 1], 'error');
+	} finally {
+		globalThis.fetch = originalFetch;
+	}
+});
 
 // --- Formatter Tests ---
 test('formatBytes handles zero and small values', t => {
@@ -223,6 +472,7 @@ test('sanitizeFolderName cleans illegal path characters', t => {
 	t.is(sanitizeFolderName('컴퓨터/구조: 01 분반*?'), '컴퓨터_구조_ 01 분반__');
 	t.is(sanitizeFolderName('  CS101  '), 'CS101');
 	t.is(sanitizeFolderName(''), 'course');
+	t.is(sanitizeFolderName('..'), 'course');
 });
 
 test('planSyncItems plans downloads across multiple courses', async t => {

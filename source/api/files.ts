@@ -6,6 +6,14 @@ export async function listCourseFiles(
 	client: CanvasClient,
 	courseId: number,
 ): Promise<CanvasFile[]> {
+	const {files} = await listCourseFilesWithStatus(client, courseId);
+	return files;
+}
+
+export async function listCourseFilesWithStatus(
+	client: CanvasClient,
+	courseId: number,
+): Promise<{files: CanvasFile[]; unavailableVideoCount: number}> {
 	try {
 		const files = await client.getAll<CanvasFile>(
 			`/courses/${courseId}/files`,
@@ -14,19 +22,20 @@ export async function listCourseFiles(
 				order: 'desc',
 			},
 		);
-		if (files.length > 0) {
-			return files;
-		}
-
-		// If 0 standard files, check LearningX lecture content
 		const lx = await listLearningXFilesAndFolders(client, courseId);
-		return lx.files.length > 0 ? lx.files : files;
+		return {
+			files: [...files, ...lx.files],
+			unavailableVideoCount: lx.unavailableVideoCount,
+		};
 	} catch (error: unknown) {
 		// When standard Files tab is locked (401) or unavailable, fallback to LearningX
 		try {
 			const lx = await listLearningXFilesAndFolders(client, courseId);
-			if (lx.files.length > 0) {
-				return lx.files;
+			if (lx.files.length > 0 || lx.unavailableVideoCount > 0) {
+				return {
+					files: lx.files,
+					unavailableVideoCount: lx.unavailableVideoCount,
+				};
 			}
 		} catch {
 			// Ignore fallback error and rethrow original
@@ -42,12 +51,8 @@ export async function listCourseFolders(
 ): Promise<Folder[]> {
 	try {
 		const folders = await client.getAll<Folder>(`/courses/${courseId}/folders`);
-		if (folders.some(f => f.files_count > 0)) {
-			return folders;
-		}
-
 		const lx = await listLearningXFilesAndFolders(client, courseId);
-		return lx.folders.length > 0 ? lx.folders : folders;
+		return [...folders, ...lx.folders];
 	} catch (error: unknown) {
 		try {
 			const lx = await listLearningXFilesAndFolders(client, courseId);
