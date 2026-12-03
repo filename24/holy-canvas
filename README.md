@@ -3,7 +3,7 @@
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20macOS-lightgrey.svg)](#installation)
 [![Runtime](<https://img.shields.io/badge/Node.js-Not%20Required%20(Standalone)-brightgreen.svg>)](#installation)
-[![Version](https://img.shields.io/badge/version-1.0.0-informational.svg)](package.json)
+[![Version](https://img.shields.io/badge/version-1.1.0-informational.svg)](package.json)
 [![i18n](https://img.shields.io/badge/i18n-en%20%7C%20ko%20%7C%20es%20%7C%20ja%20%7C%20zh-orange.svg)](#internationalization-i18n)
 
 > **Next-generation Canvas LMS terminal client (TUI / CLI)**  

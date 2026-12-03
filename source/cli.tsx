@@ -21,7 +21,7 @@ program
 	.description(
 		'Canvas LMS terminal client — browse courses, grades, quizzes, and download files (alias: hcvs)',
 	)
-	.version('1.0.0');
+	.version('1.1.0');
 
 // Global options
 program.option('--json', 'JSON output mode (for AI agents & scripts)');
