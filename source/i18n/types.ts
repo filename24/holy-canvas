@@ -102,6 +102,7 @@ export interface Translations {
 		downloadingTitle: string;
 		downloadComplete: string;
 		filesSavedIn: string;
+		failedDownloads: string;
 		moreAbove: string;
 		moreBelow: string;
 	};

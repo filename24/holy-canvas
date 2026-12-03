@@ -106,6 +106,7 @@ export const en: Translations = {
 		downloadingTitle: 'Downloading files...',
 		downloadComplete: 'Download Complete!',
 		filesSavedIn: 'files saved to',
+		failedDownloads: 'file(s) failed to download.',
 		moreAbove: 'more file(s) above (PgUp)',
 		moreBelow: 'more file(s) below (PgDn)',
 	},

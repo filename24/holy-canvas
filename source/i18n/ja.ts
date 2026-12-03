@@ -108,6 +108,7 @@ export const ja: Translations = {
 		downloadingTitle: 'ファイルダウンロード中...',
 		downloadComplete: 'ダウンロード完了！',
 		filesSavedIn: '個のファイルが保存されました:',
+		failedDownloads: '件のファイルをダウンロードできませんでした。',
 		moreAbove: '個のファイルが上にあります (PgUp)',
 		moreBelow: '個のファイルが下にあります (PgDn)',
 	},

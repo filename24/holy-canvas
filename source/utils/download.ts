@@ -1,5 +1,5 @@
 import {createWriteStream} from 'node:fs';
-import {mkdir, rename, unlink} from 'node:fs/promises';
+import {mkdir, open, rename, unlink} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import {dirname, join} from 'node:path';
 import {pipeline} from 'node:stream/promises';
@@ -22,7 +22,8 @@ export interface DownloadItem {
 }
 
 export function sanitizeFolderName(name: string): string {
-	return name.replace(/[/\\?%*:|"<>]/g, '_').trim() || 'course';
+	const clean = name.replace(/[/\\?%*:|"<>]/g, '_').trim();
+	return clean === '.' || clean === '..' ? 'course' : clean || 'course';
 }
 
 export async function downloadFile(
@@ -88,6 +89,19 @@ export async function downloadFile(
 			bytesDownloaded !== totalBytes
 		) {
 			throw new Error('Downloaded file size does not match');
+		}
+
+		if (file['content-type'] === 'video/mp4') {
+			const handle = await open(partialPath, 'r');
+			try {
+				const header = Buffer.alloc(8);
+				const {bytesRead} = await handle.read(header, 0, 8, 0);
+				if (bytesRead < 8 || header.toString('ascii', 4) !== 'ftyp') {
+					throw new Error('Downloaded response is not an MP4');
+				}
+			} finally {
+				await handle.close();
+			}
 		}
 
 		await rename(partialPath, destPath);

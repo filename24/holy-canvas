@@ -110,6 +110,7 @@ export const es: Translations = {
 		downloadingTitle: 'Descargando archivos...',
 		downloadComplete: 'Descarga Completada!',
 		filesSavedIn: 'archivos guardados en',
+		failedDownloads: 'archivo(s) no se pudieron descargar.',
 		moreAbove: 'archivo(s) más arriba (RePág)',
 		moreBelow: 'archivo(s) más abajo (AvPág)',
 	},

@@ -83,6 +83,7 @@ export default function FileBrowserView({
 	// Download progress state
 	const [downloadStatus, setDownloadStatus] = useState('');
 	const [completedCount, setCompletedCount] = useState(0);
+	const [savedCount, setSavedCount] = useState(0);
 	const [totalCount, setTotalCount] = useState(0);
 	const [error, setError] = useState<string | null>(null);
 	const [loading, setLoading] = useState(true);
@@ -349,6 +350,7 @@ export default function FileBrowserView({
 
 			setTotalCount(finalItems.length);
 			setCompletedCount(0);
+			setSavedCount(0);
 
 			if (finalItems.length === 0) {
 				setPhase('done');
@@ -364,6 +366,8 @@ export default function FileBrowserView({
 				if (progress.status === 'complete' || progress.status === 'error') {
 					setCompletedCount(prev => prev + 1);
 				}
+
+				if (progress.status === 'complete') setSavedCount(prev => prev + 1);
 			});
 
 			setPhase('done');
@@ -387,6 +391,7 @@ export default function FileBrowserView({
 
 			setTotalCount(finalItems.length);
 			setCompletedCount(0);
+			setSavedCount(0);
 
 			if (finalItems.length === 0) {
 				setPhase('done');
@@ -402,6 +407,8 @@ export default function FileBrowserView({
 				if (progress.status === 'complete' || progress.status === 'error') {
 					setCompletedCount(prev => prev + 1);
 				}
+
+				if (progress.status === 'complete') setSavedCount(prev => prev + 1);
 			});
 
 			setPhase('done');
@@ -679,8 +686,13 @@ export default function FileBrowserView({
 					{strings.files.downloadComplete}
 				</Text>
 				<Text>
-					{completedCount} {strings.files.filesSavedIn} {dest}/
+					{savedCount} {strings.files.filesSavedIn} {dest}/
 				</Text>
+				{completedCount > savedCount && (
+					<Text color="red">
+						{completedCount - savedCount} {strings.files.failedDownloads}
+					</Text>
+				)}
 				{unavailableVideoCount > 0 && (
 					<Text color="yellow">
 						{unavailableVideoCount} {strings.files.unavailableVideos}

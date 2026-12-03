@@ -1,5 +1,6 @@
 import type {CanvasClient} from './client.js';
 import type {CanvasFile, Folder} from '../types/canvas.js';
+import {sanitizeFolderName} from '../utils/download.js';
 
 interface ExternalToolSummary {
 	id: number;
@@ -173,17 +174,39 @@ async function resolveAssetDownloadUrl(
 	return downloadUrl;
 }
 
-async function resolvePlaybackMp4Url(viewUrl: string): Promise<string | null> {
+function isTrustedVideoUrl(value: string, origin: string): boolean {
+	try {
+		const url = new URL(value);
+		const canvasHost = new URL(origin).hostname;
+		const domain = canvasHost.slice(canvasHost.indexOf('.') + 1);
+		return (
+			url.protocol === 'https:' &&
+			!url.port &&
+			(url.hostname === domain || url.hostname.endsWith(`.${domain}`))
+		);
+	} catch {
+		return false;
+	}
+}
+
+async function resolvePlaybackMp4Url(
+	viewUrl: string,
+	origin: string,
+): Promise<string | null> {
 	try {
 		const page = await fetch(viewUrl, {
 			headers: {Referer: `${new URL(viewUrl).origin}/`},
+			redirect: 'error',
 		});
 		const html = await page.text();
 		const contentPath = /var contentUri\s*=\s*['"]([^'"]+)['"]/.exec(html)?.[1];
 		if (!contentPath) return null;
 
-		const content = await fetch(new URL(contentPath, viewUrl), {
+		const contentUrl = new URL(contentPath, viewUrl);
+		if (!isTrustedVideoUrl(contentUrl.toString(), origin)) return null;
+		const content = await fetch(contentUrl, {
 			headers: {Referer: viewUrl},
+			redirect: 'error',
 		});
 		const xml = await content.text();
 		const direct = /<media_uri>(https:\/\/[^<]+\.mp4)<\/media_uri>/.exec(
@@ -201,10 +224,7 @@ async function resolvePlaybackMp4Url(viewUrl: string): Promise<string | null> {
 		if (!url) return null;
 
 		const parsed = new URL(url.replaceAll('&amp;', '&'));
-		const lcmsHost = new URL(viewUrl).hostname;
-		const domain = lcmsHost.slice(lcmsHost.indexOf('.') + 1);
-		return parsed.protocol === 'https:' &&
-			parsed.hostname.endsWith(`.${domain}`)
+		return isTrustedVideoUrl(parsed.toString(), origin)
 			? parsed.toString()
 			: null;
 	} catch {
@@ -215,15 +235,23 @@ async function resolvePlaybackMp4Url(viewUrl: string): Promise<string | null> {
 async function resolveVideo(
 	icd: LearningXItemContentData,
 	assetId: string,
+	origin: string,
 ): Promise<{url: string; size: number} | null> {
 	const viewUrl = icd.view_url;
 	const hostUrl = icd.thumbnail_url ?? viewUrl;
-	if (!hostUrl) return null;
+	if (
+		!hostUrl ||
+		!isTrustedVideoUrl(hostUrl, origin) ||
+		(viewUrl && !isTrustedVideoUrl(viewUrl, origin))
+	) {
+		return null;
+	}
 
 	try {
 		const {host} = new URL(hostUrl);
 		const response = await fetch(
 			`https://${host}/CommonsCore2/v2/contents/${assetId}`,
+			{redirect: 'error'},
 		);
 		if (response.ok) {
 			const data = (await response.json()) as {
@@ -238,11 +266,12 @@ async function resolveVideo(
 			if (
 				original?.extension?.toLowerCase() === 'mp4' &&
 				!original.is_original_file_deleted &&
-				original.download_url
+				original.download_url &&
+				isTrustedVideoUrl(original.download_url, origin)
 			) {
 				return {
 					url: original.download_url,
-					size: original.original_file_length ?? 0,
+					size: original.original_file_length ?? icd.original_file_length ?? 0,
 				};
 			}
 		}
@@ -250,7 +279,7 @@ async function resolveVideo(
 		// Try the playback MP4 when the original is unavailable.
 	}
 
-	const url = viewUrl ? await resolvePlaybackMp4Url(viewUrl) : null;
+	const url = viewUrl ? await resolvePlaybackMp4Url(viewUrl, origin) : null;
 	/* shortcut: playback size is unknown during listing, probe it when sync must skip unchanged videos. */ // eslint-disable-line capitalized-comments
 	return url ? {url, size: 0} : null;
 }
@@ -283,7 +312,8 @@ async function buildLearningXFile(
 	}
 
 	const assetId = extractAssetId(icd);
-	const video = isVideo && assetId ? await resolveVideo(icd, assetId) : null;
+	const video =
+		isVideo && assetId ? await resolveVideo(icd, assetId, origin) : null;
 	const downloadUrl = isVideo
 		? video?.url
 		: assetId
@@ -291,7 +321,7 @@ async function buildLearningXFile(
 		: icd.view_url;
 	if (!downloadUrl) return null;
 
-	const originalName = icd.file_name ?? item.title;
+	const originalName = sanitizeFolderName(icd.file_name ?? item.title);
 	const fileName =
 		isVideo && !originalName.toLowerCase().endsWith('.mp4')
 			? `${originalName}.mp4`
@@ -317,7 +347,7 @@ async function buildLearningXFile(
 				: 'application/octet-stream',
 		updated_at: updatedAt,
 		created_at: createdAt,
-		folder_id: moduleId,
+		folder_id: -moduleId,
 		download_headers: {
 			Referer: `${origin}/`,
 		},
@@ -363,9 +393,9 @@ export async function listLearningXFilesAndFolders(
 
 	for (const m of modulesData) {
 		folders.push({
-			id: m.module_id,
-			name: m.title,
-			full_name: m.title,
+			id: -m.module_id,
+			name: sanitizeFolderName(m.title),
+			full_name: sanitizeFolderName(m.title),
 			parent_folder_id: null,
 			files_count: 0,
 			folders_count: 0,

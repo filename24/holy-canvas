@@ -103,6 +103,7 @@ export const zh: Translations = {
 		downloadingTitle: '正在下载文件...',
 		downloadComplete: '下载完成！',
 		filesSavedIn: '个文件已保存至',
+		failedDownloads: '个文件下载失败。',
 		moreAbove: '个文件在上方 (PgUp)',
 		moreBelow: '个文件在下方 (PgDn)',
 	},

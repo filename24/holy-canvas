@@ -106,6 +106,7 @@ export const ko: Translations = {
 		downloadingTitle: '다운로드 진행 중...',
 		downloadComplete: '다운로드 완료!',
 		filesSavedIn: '개 파일이 저장되었습니다:',
+		failedDownloads: '개 파일은 다운로드에 실패했습니다.',
 		moreAbove: '개 파일 더 있음 (PgUp)',
 		moreBelow: '개 파일 더 있음 (PgDn)',
 	},

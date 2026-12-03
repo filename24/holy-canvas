@@ -1,7 +1,11 @@
 import test from 'ava';
 import {CanvasClient, CanvasApiError} from './source/api/client.js';
 import {formatBytes, formatDate, truncate} from './source/utils/formatter.js';
-import {buildFolderPaths, sanitizeFolderName} from './source/utils/download.js';
+import {
+	buildFolderPaths,
+	sanitizeFolderName,
+	downloadFile,
+} from './source/utils/download.js';
 import {listLearningXFilesAndFolders} from './source/api/learningx.js';
 import {planSync, planSyncItems} from './source/utils/sync.js';
 import {computeScrollWindow} from './source/utils/scroll.js';
@@ -33,12 +37,14 @@ test.serial('LearningX lists open original MP4 videos', async t => {
 		}
 
 		if (url.includes('sessionless_launch')) {
-			return new Response(JSON.stringify({url: 'https://canvas.test/launch'}));
+			return new Response(
+				JSON.stringify({url: 'https://canvas.test.edu/launch'}),
+			);
 		}
 
 		if (url.endsWith('/launch')) {
 			return new Response(
-				'<form action="https://canvas.test/login"><input name="x" value="y"></form>',
+				'<form action="https://canvas.test.edu/login"><input name="x" value="y"></form>',
 			);
 		}
 
@@ -122,6 +128,17 @@ test.serial('LearningX lists open original MP4 videos', async t => {
 									},
 								},
 							},
+							{
+								content_id: 17,
+								title: 'Untrusted URL',
+								content_data: {
+									item_content_data: {
+										content_type: 'movie',
+										content_id: 'video-6',
+										view_url: 'https://untrusted.example/em/video',
+									},
+								},
+							},
 						],
 					},
 				]),
@@ -132,7 +149,7 @@ test.serial('LearningX lists open original MP4 videos', async t => {
 			return new Response(
 				JSON.stringify({
 					result: {
-						download_url: 'https://media.test/lecture.mp4',
+						download_url: 'https://media.test.edu/lecture.mp4',
 						extension: 'mp4',
 					},
 				}),
@@ -149,7 +166,7 @@ test.serial('LearningX lists open original MP4 videos', async t => {
 			return new Response(
 				JSON.stringify({
 					result: {
-						download_url: 'https://media.test/movie.mp4',
+						download_url: 'https://media.test.edu/movie.mp4',
 						extension: 'mp4',
 					},
 				}),
@@ -175,17 +192,58 @@ test.serial('LearningX lists open original MP4 videos', async t => {
 
 	try {
 		const client = new CanvasClient({
-			domain: 'https://canvas.test',
+			domain: 'https://canvas.test.edu',
 			token: 'test',
 		});
 		const result = await listLearningXFilesAndFolders(client, 1);
 		t.is(result.files.length, 3);
 		t.is(result.files[0]?.display_name, 'Lecture.mp4');
-		t.is(result.files[0]?.url, 'https://media.test/lecture.mp4');
+		t.is(result.files[0]?.url, 'https://media.test.edu/lecture.mp4');
+		t.is(result.files[0]?.size, 4);
+		t.is(result.files[0]?.folder_id, -7);
 		t.is(result.files[1]?.display_name, 'Movie.mp4');
 		t.is(result.files[2]?.url, 'https://vod.test.edu/videos/screen.mp4');
 		t.is(result.folders[0]?.files_count, 3);
+		t.is(result.folders[0]?.id, -7);
+		t.is(
+			buildFolderPaths([
+				{...result.folders[0]!, id: 7, full_name: 'Canvas folder'},
+				...result.folders,
+			]).get(7),
+			'Canvas folder',
+		);
 		t.is(result.unavailableVideoCount, 2);
+	} finally {
+		globalThis.fetch = originalFetch;
+	}
+});
+
+test.serial('video downloads reject non-MP4 responses', async t => {
+	const originalFetch = globalThis.fetch;
+	globalThis.fetch = async () =>
+		new Response('{"error":"expired"}', {
+			headers: {'content-type': 'application/json'},
+		});
+
+	try {
+		const statuses: string[] = [];
+		await downloadFile(
+			{
+				id: 1,
+				display_name: 'video.mp4',
+				filename: 'video.mp4',
+				url: 'https://media.test/video',
+				size: 0,
+				'content-type': 'video/mp4',
+				updated_at: '',
+				created_at: '',
+				folder_id: -7,
+			},
+			'/tmp/holy-canvas-invalid-video.mp4',
+			'test',
+			progress => statuses.push(progress.status),
+		);
+		t.is(statuses[statuses.length - 1], 'error');
 	} finally {
 		globalThis.fetch = originalFetch;
 	}
@@ -391,6 +449,7 @@ test('sanitizeFolderName cleans illegal path characters', t => {
 	t.is(sanitizeFolderName('컴퓨터/구조: 01 분반*?'), '컴퓨터_구조_ 01 분반__');
 	t.is(sanitizeFolderName('  CS101  '), 'CS101');
 	t.is(sanitizeFolderName(''), 'course');
+	t.is(sanitizeFolderName('..'), 'course');
 });
 
 test('planSyncItems plans downloads across multiple courses', async t => {
