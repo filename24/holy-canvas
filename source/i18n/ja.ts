@@ -94,6 +94,7 @@ export const ja: Translations = {
 		allCoursesConfirmTitle: '全コースファイルダウンロード確認',
 		targetCoursesCount: '対象コース数',
 		collectedFilesCount: '収集ファイル数',
+		unavailableVideos: '件のアクセスできない動画はダウンロードされません。',
 		saveLocation: '保存先',
 		syncModeLabel: '同期モード',
 		syncModeOn: '[ON] 新規・更新ファイルのみダウンロード (推奨)',

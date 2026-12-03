@@ -92,6 +92,7 @@ export const en: Translations = {
 		allCoursesConfirmTitle: 'Confirm All Courses Download',
 		targetCoursesCount: 'Target courses',
 		collectedFilesCount: 'Collected files',
+		unavailableVideos: 'inaccessible video(s) will not be downloaded.',
 		saveLocation: 'Save location',
 		syncModeLabel: 'Sync mode',
 		syncModeOn: '[ON] Download only new & modified files (Recommended)',

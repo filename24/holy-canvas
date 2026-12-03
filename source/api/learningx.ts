@@ -29,6 +29,7 @@ interface LearningXModuleItem {
 	content_type: string;
 	content_id: number;
 	content_data?: {
+		opened?: boolean;
 		item_content_type?: string;
 		item_content_id?: string;
 		item_content_data?: LearningXItemContentData;
@@ -172,6 +173,88 @@ async function resolveAssetDownloadUrl(
 	return downloadUrl;
 }
 
+async function resolvePlaybackMp4Url(viewUrl: string): Promise<string | null> {
+	try {
+		const page = await fetch(viewUrl, {
+			headers: {Referer: `${new URL(viewUrl).origin}/`},
+		});
+		const html = await page.text();
+		const contentPath = /var contentUri\s*=\s*['"]([^'"]+)['"]/.exec(html)?.[1];
+		if (!contentPath) return null;
+
+		const content = await fetch(new URL(contentPath, viewUrl), {
+			headers: {Referer: viewUrl},
+		});
+		const xml = await content.text();
+		const direct = /<media_uri>(https:\/\/[^<]+\.mp4)<\/media_uri>/.exec(
+			xml,
+		)?.[1];
+		const template =
+			/<media_uri method="progressive" target="all">([^<]+)<\/media_uri>/.exec(
+				xml,
+			)?.[1];
+		const media =
+			/<main_media media_id="[^"]+">([^<]+\.mp4)<\/main_media>/.exec(xml)?.[1];
+		const url =
+			direct ??
+			(template && media ? template.replace('[MEDIA_FILE]', media) : '');
+		if (!url) return null;
+
+		const parsed = new URL(url.replaceAll('&amp;', '&'));
+		const lcmsHost = new URL(viewUrl).hostname;
+		const domain = lcmsHost.slice(lcmsHost.indexOf('.') + 1);
+		return parsed.protocol === 'https:' &&
+			parsed.hostname.endsWith(`.${domain}`)
+			? parsed.toString()
+			: null;
+	} catch {
+		return null;
+	}
+}
+
+async function resolveVideo(
+	icd: LearningXItemContentData,
+	assetId: string,
+): Promise<{url: string; size: number} | null> {
+	const viewUrl = icd.view_url;
+	const hostUrl = icd.thumbnail_url ?? viewUrl;
+	if (!hostUrl) return null;
+
+	try {
+		const {host} = new URL(hostUrl);
+		const response = await fetch(
+			`https://${host}/CommonsCore2/v2/contents/${assetId}`,
+		);
+		if (response.ok) {
+			const data = (await response.json()) as {
+				result?: {
+					download_url?: string;
+					extension?: string;
+					is_original_file_deleted?: boolean;
+					original_file_length?: number;
+				};
+			};
+			const original = data.result;
+			if (
+				original?.extension?.toLowerCase() === 'mp4' &&
+				!original.is_original_file_deleted &&
+				original.download_url
+			) {
+				return {
+					url: original.download_url,
+					size: original.original_file_length ?? 0,
+				};
+			}
+		}
+	} catch {
+		// Try the playback MP4 when the original is unavailable.
+	}
+
+	const url = viewUrl ? await resolvePlaybackMp4Url(viewUrl) : null;
+	/* shortcut: playback size is unknown during listing, probe it when sync must skip unchanged videos. */ // eslint-disable-line capitalized-comments
+	return url ? {url, size: 0} : null;
+}
+
 function extractAssetId(icd: LearningXItemContentData): string {
 	if (icd.thumbnail_url) {
 		const thumbMatch = /\/contents\/([\da-fA-F-]+)(?:\.[a-zA-Z\d]+)?/.exec(
@@ -192,17 +275,29 @@ async function buildLearningXFile(
 	if (!icd) return null;
 
 	const contentType = icd.content_type?.toLowerCase();
-	if (contentType !== 'pdf' && contentType !== 'file') {
+	const isVideo = ['mp4', 'movie', 'everlec', 'screenlecture'].includes(
+		contentType ?? '',
+	);
+	if (contentType !== 'pdf' && contentType !== 'file' && !isVideo) {
 		return null;
 	}
 
 	const assetId = extractAssetId(icd);
-	const downloadUrl = assetId
+	const video = isVideo && assetId ? await resolveVideo(icd, assetId) : null;
+	const downloadUrl = isVideo
+		? video?.url
+		: assetId
 		? await resolveAssetDownloadUrl(icd, assetId)
-		: icd.view_url ?? '';
+		: icd.view_url;
+	if (!downloadUrl) return null;
 
-	const fileName = icd.file_name ?? item.title;
-	const size = icd.total_file_size ?? icd.original_file_length ?? 0;
+	const originalName = icd.file_name ?? item.title;
+	const fileName =
+		isVideo && !originalName.toLowerCase().endsWith('.mp4')
+			? `${originalName}.mp4`
+			: originalName;
+	const size =
+		video?.size ?? icd.total_file_size ?? icd.original_file_length ?? 0;
 	const updatedAt =
 		icd.updated_at ?? icd.last_updated_date ?? new Date().toISOString();
 	const createdAt =
@@ -215,7 +310,11 @@ async function buildLearningXFile(
 		url: downloadUrl,
 		size,
 		'content-type':
-			contentType === 'pdf' ? 'application/pdf' : 'application/octet-stream',
+			contentType === 'pdf'
+				? 'application/pdf'
+				: isVideo
+				? 'video/mp4'
+				: 'application/octet-stream',
 		updated_at: updatedAt,
 		created_at: createdAt,
 		folder_id: moduleId,
@@ -228,17 +327,21 @@ async function buildLearningXFile(
 export async function listLearningXFilesAndFolders(
 	client: CanvasClient,
 	courseId: number,
-): Promise<{files: CanvasFile[]; folders: Folder[]}> {
+): Promise<{
+	files: CanvasFile[];
+	folders: Folder[];
+	unavailableVideoCount: number;
+}> {
 	const origin = getCanvasOrigin(client);
 	const xnToken = await getLearningXToken(client, courseId);
 	if (!xnToken) {
-		return {files: [], folders: []};
+		return {files: [], folders: [], unavailableVideoCount: 0};
 	}
 
 	let modulesData: LearningXModule[] = [];
 	try {
 		const modulesRes = await fetch(
-			`${origin}/learningx/api/v1/courses/${courseId}/modules`,
+			`${origin}/learningx/api/v1/courses/${courseId}/modules?include_detail=true`,
 			{
 				headers: {
 					Authorization: `Bearer ${xnToken}`,
@@ -246,15 +349,17 @@ export async function listLearningXFilesAndFolders(
 				},
 			},
 		);
-		if (!modulesRes.ok) return {files: [], folders: []};
+		if (!modulesRes.ok)
+			return {files: [], folders: [], unavailableVideoCount: 0};
 
 		modulesData = (await modulesRes.json()) as LearningXModule[];
 	} catch {
-		return {files: [], folders: []};
+		return {files: [], folders: [], unavailableVideoCount: 0};
 	}
 
 	const files: CanvasFile[] = [];
 	const folders: Folder[] = [];
+	let unavailableVideoCount = 0;
 
 	for (const m of modulesData) {
 		folders.push({
@@ -268,6 +373,18 @@ export async function listLearningXFilesAndFolders(
 		});
 
 		for (const item of m.module_items ?? []) {
+			const content = item.content_data?.item_content_data;
+			if (
+				['mp4', 'movie', 'everlec', 'screenlecture'].includes(
+					content?.content_type?.toLowerCase() ?? '',
+				) &&
+				(content?.content_id === 'not_open' ||
+					item.content_data?.opened === false)
+			) {
+				unavailableVideoCount++;
+				continue;
+			}
+
 			const file = await buildLearningXFile(item, m.module_id, origin);
 			if (file) {
 				files.push(file);
@@ -276,5 +393,5 @@ export async function listLearningXFilesAndFolders(
 		}
 	}
 
-	return {files, folders};
+	return {files, folders, unavailableVideoCount};
 }

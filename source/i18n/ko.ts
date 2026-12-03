@@ -92,6 +92,7 @@ export const ko: Translations = {
 		allCoursesConfirmTitle: '모든 강의 파일 다운로드 확인',
 		targetCoursesCount: '대상 수업 수',
 		collectedFilesCount: '수집된 파일 수',
+		unavailableVideos: '개 접근 불가 영상은 다운로드되지 않습니다.',
 		saveLocation: '저장 위치',
 		syncModeLabel: '동기화 모드',
 		syncModeOn: '[ON] 변경/신규 파일만 다운로드 (권장)',

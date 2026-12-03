@@ -95,6 +95,7 @@ export const es: Translations = {
 		allCoursesConfirmTitle: 'Confirmar Descarga de Todos los Cursos',
 		targetCoursesCount: 'Cursos de destino',
 		collectedFilesCount: 'Archivos recopilados',
+		unavailableVideos: 'video(s) inaccesibles no se descargarán.',
 		saveLocation: 'Ubicación de guardado',
 		syncModeLabel: 'Modo de sincronización',
 		syncModeOn:

@@ -90,6 +90,7 @@ export interface Translations {
 		allCoursesConfirmTitle: string;
 		targetCoursesCount: string;
 		collectedFilesCount: string;
+		unavailableVideos: string;
 		saveLocation: string;
 		syncModeLabel: string;
 		syncModeOn: string;

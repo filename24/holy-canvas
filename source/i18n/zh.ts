@@ -90,6 +90,7 @@ export const zh: Translations = {
 		allCoursesConfirmTitle: '确认下载所有课程文件',
 		targetCoursesCount: '目标课程数',
 		collectedFilesCount: '已收集文件数',
+		unavailableVideos: '个无法访问的视频不会下载。',
 		saveLocation: '保存位置',
 		syncModeLabel: '同步模式',
 		syncModeOn: '[ON] 仅下载新增或修改的文件 (推荐)',

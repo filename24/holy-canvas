@@ -3,7 +3,7 @@ import {join} from 'node:path';
 import {Box, Text, useInput, useStdout} from 'ink';
 import {CanvasClient} from '../api/client.js';
 import {listCourses} from '../api/courses.js';
-import {listCourseFiles, listCourseFolders} from '../api/files.js';
+import {listCourseFilesWithStatus, listCourseFolders} from '../api/files.js';
 import {getConfig} from '../config/store.js';
 import {formatBytes, truncate} from '../utils/formatter.js';
 import {computeScrollWindow} from '../utils/scroll.js';
@@ -70,6 +70,7 @@ export default function FileBrowserView({
 
 	// Single course files state
 	const [files, setFiles] = useState<CanvasFile[]>([]);
+	const [unavailableVideoCount, setUnavailableVideoCount] = useState(0);
 	const [selectedFileIndices, setSelectedFileIndices] = useState<Set<number>>(
 		new Set(),
 	);
@@ -94,6 +95,7 @@ export default function FileBrowserView({
 			const config = getConfig();
 			const client = new CanvasClient(config);
 			const items: DownloadItem[] = [];
+			let unavailableVideos = 0;
 
 			try {
 				for (let i = 0; i < courseList.length; i++) {
@@ -105,7 +107,9 @@ export default function FileBrowserView({
 					);
 
 					try {
-						const cFiles = await listCourseFiles(client, c.id);
+						const {files: cFiles, unavailableVideoCount} =
+							await listCourseFilesWithStatus(client, c.id);
+						unavailableVideos += unavailableVideoCount;
 						const cFolders = await listCourseFolders(client, c.id);
 						const folderPaths = buildFolderPaths(cFolders);
 						const courseDir = join(dest, sanitizeFolderName(c.name));
@@ -125,6 +129,7 @@ export default function FileBrowserView({
 				}
 
 				setAllDownloadItems(items);
+				setUnavailableVideoCount(unavailableVideos);
 				setPhase('confirm-all');
 			} catch (err: any) {
 				setError(err.message);
@@ -159,10 +164,11 @@ export default function FileBrowserView({
 		if (phase === 'loading-files' && courseId) {
 			const config = getConfig();
 			const client = new CanvasClient(config);
-			listCourseFiles(client, courseId)
-				.then(fileList => {
-					setFiles(fileList);
-					setSelectedFileIndices(new Set(fileList.map((_, i) => i)));
+			listCourseFilesWithStatus(client, courseId)
+				.then(({files, unavailableVideoCount}) => {
+					setFiles(files);
+					setUnavailableVideoCount(unavailableVideoCount);
+					setSelectedFileIndices(new Set(files.map((_, i) => i)));
 					setPhase('select-files');
 				})
 				.catch((err: Error) => {
@@ -223,10 +229,11 @@ export default function FileBrowserView({
 						setLoading(true);
 						const config = getConfig();
 						const client = new CanvasClient(config);
-						listCourseFiles(client, selected.id)
-							.then(fileList => {
-								setFiles(fileList);
-								setSelectedFileIndices(new Set(fileList.map((_, i) => i)));
+						listCourseFilesWithStatus(client, selected.id)
+							.then(({files, unavailableVideoCount}) => {
+								setFiles(files);
+								setUnavailableVideoCount(unavailableVideoCount);
+								setSelectedFileIndices(new Set(files.map((_, i) => i)));
 								setPhase('select-files');
 							})
 							.catch((err: Error) => {
@@ -537,6 +544,11 @@ export default function FileBrowserView({
 					</Text>{' '}
 					({formatBytes(totalSize)})
 				</Text>
+				{unavailableVideoCount > 0 && (
+					<Text color="yellow">
+						• {unavailableVideoCount} {strings.files.unavailableVideos}
+					</Text>
+				)}
 				<Text>
 					• {strings.files.saveLocation}: <Text color="yellow">{dest}/</Text>
 				</Text>
@@ -584,6 +596,11 @@ export default function FileBrowserView({
 						)
 					</Text>
 				</Box>
+				{unavailableVideoCount > 0 && (
+					<Text color="yellow">
+						{unavailableVideoCount} {strings.files.unavailableVideos}
+					</Text>
+				)}
 				<Text dimColor>
 					{strings.files.syncModeLabel}:{' '}
 					{syncMode ? (
@@ -664,6 +681,11 @@ export default function FileBrowserView({
 				<Text>
 					{completedCount} {strings.files.filesSavedIn} {dest}/
 				</Text>
+				{unavailableVideoCount > 0 && (
+					<Text color="yellow">
+						{unavailableVideoCount} {strings.files.unavailableVideos}
+					</Text>
+				)}
 				<Text> </Text>
 				<Text dimColor>{strings.common.backHint}</Text>
 			</Box>

@@ -45,6 +45,7 @@
 - **Quiz Submissions (`quizzes`)**: Review submitted quizzes, kept scores vs. points possible, and completion dates.
 - **Smart File Downloads & Sync (`files`)**:
   - Bulk download all course files across all enrolled classes at once.
+  - Download LearningX lecture videos as MP4 (original or available playback copy) alongside course files.
   - Interactive file browser with keyboard multi-selection (`Space` to toggle, `a` to select all).
   - Responsive virtual scrolling (windowing) that adapts cleanly to terminal height.
   - Incremental smart sync (`--sync`): Compares local file size and modification time against remote Canvas timestamps, skipping already up-to-date files.
@@ -133,6 +134,7 @@ hcvs setup
 3. The setup wizard validates your credentials with Canvas in real time and stores them securely.
 
 ![Example of API access token](./.github/token-generate-example.png)
+
 ---
 
 ## Usage & Commands
