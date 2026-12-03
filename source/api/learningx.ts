@@ -1,6 +1,7 @@
 import type {CanvasClient} from './client.js';
 import type {CanvasFile, Folder} from '../types/canvas.js';
 import {sanitizeFolderName} from '../utils/download.js';
+import {isIP} from 'node:net';
 
 interface ExternalToolSummary {
 	id: number;
@@ -136,25 +137,13 @@ async function resolveAssetDownloadUrl(
 	icd: LearningXItemContentData,
 	assetId: string,
 ): Promise<string> {
-	let lcmsHost = 'lcms.skku.edu';
-	if (icd.thumbnail_url) {
-		try {
-			lcmsHost = new URL(icd.thumbnail_url).host;
-		} catch {
-			// Ignore URL parse error
-		}
-	} else if (icd.view_url) {
-		try {
-			lcmsHost = new URL(icd.view_url).host;
-		} catch {
-			// Ignore URL parse error
-		}
-	}
-
-	let downloadUrl = `https://${lcmsHost}/CommonsCore2/v2/services/download/${assetId}`;
+	const mediaUrl = icd.thumbnail_url ?? icd.view_url;
+	if (!mediaUrl || !isTrustedVideoUrl(mediaUrl, mediaUrl)) return '';
+	const mediaOrigin = new URL(mediaUrl).origin;
+	let downloadUrl = `${mediaOrigin}/CommonsCore2/v2/services/download/${assetId}`;
 	try {
 		const metaRes = await fetch(
-			`https://${lcmsHost}/CommonsCore2/v2/contents/${assetId}`,
+			`${mediaOrigin}/CommonsCore2/v2/contents/${assetId}`,
 			{
 				headers: {'User-Agent': 'Mozilla/5.0'},
 			},
@@ -174,14 +163,17 @@ async function resolveAssetDownloadUrl(
 	return downloadUrl;
 }
 
-function isTrustedVideoUrl(value: string, origin: string): boolean {
+function isTrustedVideoUrl(value: string, mediaUrl: string): boolean {
 	try {
 		const url = new URL(value);
-		const canvasHost = new URL(origin).hostname;
-		const domain = canvasHost.slice(canvasHost.indexOf('.') + 1);
+		const mediaHost = new URL(mediaUrl).hostname;
+		const domain = mediaHost.slice(mediaHost.indexOf('.') + 1);
 		return (
 			url.protocol === 'https:' &&
 			!url.port &&
+			!isIP(url.hostname.replaceAll('[', '').replaceAll(']', '')) &&
+			url.hostname !== 'localhost' &&
+			!url.hostname.endsWith('.localhost') &&
 			(url.hostname === domain || url.hostname.endsWith(`.${domain}`))
 		);
 	} catch {
@@ -191,7 +183,7 @@ function isTrustedVideoUrl(value: string, origin: string): boolean {
 
 async function resolvePlaybackMp4Url(
 	viewUrl: string,
-	origin: string,
+	mediaUrl: string,
 ): Promise<string | null> {
 	try {
 		const page = await fetch(viewUrl, {
@@ -203,7 +195,7 @@ async function resolvePlaybackMp4Url(
 		if (!contentPath) return null;
 
 		const contentUrl = new URL(contentPath, viewUrl);
-		if (!isTrustedVideoUrl(contentUrl.toString(), origin)) return null;
+		if (!isTrustedVideoUrl(contentUrl.toString(), mediaUrl)) return null;
 		const content = await fetch(contentUrl, {
 			headers: {Referer: viewUrl},
 			redirect: 'error',
@@ -224,7 +216,7 @@ async function resolvePlaybackMp4Url(
 		if (!url) return null;
 
 		const parsed = new URL(url.replaceAll('&amp;', '&'));
-		return isTrustedVideoUrl(parsed.toString(), origin)
+		return isTrustedVideoUrl(parsed.toString(), mediaUrl)
 			? parsed.toString()
 			: null;
 	} catch {
@@ -235,14 +227,13 @@ async function resolvePlaybackMp4Url(
 async function resolveVideo(
 	icd: LearningXItemContentData,
 	assetId: string,
-	origin: string,
 ): Promise<{url: string; size: number} | null> {
 	const viewUrl = icd.view_url;
 	const hostUrl = icd.thumbnail_url ?? viewUrl;
 	if (
 		!hostUrl ||
-		!isTrustedVideoUrl(hostUrl, origin) ||
-		(viewUrl && !isTrustedVideoUrl(viewUrl, origin))
+		!isTrustedVideoUrl(hostUrl, hostUrl) ||
+		(viewUrl && !isTrustedVideoUrl(viewUrl, hostUrl))
 	) {
 		return null;
 	}
@@ -267,7 +258,7 @@ async function resolveVideo(
 				original?.extension?.toLowerCase() === 'mp4' &&
 				!original.is_original_file_deleted &&
 				original.download_url &&
-				isTrustedVideoUrl(original.download_url, origin)
+				isTrustedVideoUrl(original.download_url, hostUrl)
 			) {
 				return {
 					url: original.download_url,
@@ -279,7 +270,7 @@ async function resolveVideo(
 		// Try the playback MP4 when the original is unavailable.
 	}
 
-	const url = viewUrl ? await resolvePlaybackMp4Url(viewUrl, origin) : null;
+	const url = viewUrl ? await resolvePlaybackMp4Url(viewUrl, hostUrl) : null;
 	/* shortcut: playback size is unknown during listing, probe it when sync must skip unchanged videos. */ // eslint-disable-line capitalized-comments
 	return url ? {url, size: 0} : null;
 }
@@ -312,8 +303,7 @@ async function buildLearningXFile(
 	}
 
 	const assetId = extractAssetId(icd);
-	const video =
-		isVideo && assetId ? await resolveVideo(icd, assetId, origin) : null;
+	const video = isVideo && assetId ? await resolveVideo(icd, assetId) : null;
 	const downloadUrl = isVideo
 		? video?.url
 		: assetId

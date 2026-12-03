@@ -135,7 +135,18 @@ test.serial('LearningX lists open original MP4 videos', async t => {
 									item_content_data: {
 										content_type: 'movie',
 										content_id: 'video-6',
-										view_url: 'https://untrusted.example/em/video',
+										view_url: 'https://127.0.0.1/em/video',
+									},
+								},
+							},
+							{
+								content_id: 18,
+								title: 'Other university',
+								content_data: {
+									item_content_data: {
+										content_type: 'movie',
+										content_id: 'video-7',
+										view_url: 'https://lcms.vendor.net/em/video',
 									},
 								},
 							},
@@ -177,6 +188,17 @@ test.serial('LearningX lists open original MP4 videos', async t => {
 			return new Response(JSON.stringify({result: {extension: 'zip'}}));
 		}
 
+		if (url.includes('/contents/video-7')) {
+			return new Response(
+				JSON.stringify({
+					result: {
+						download_url: 'https://media.vendor.net/lecture.mp4',
+						extension: 'mp4',
+					},
+				}),
+			);
+		}
+
 		if (url.endsWith('/em/everlec')) {
 			return new Response("var contentUri = '/player/content.xml';");
 		}
@@ -196,14 +218,15 @@ test.serial('LearningX lists open original MP4 videos', async t => {
 			token: 'test',
 		});
 		const result = await listLearningXFilesAndFolders(client, 1);
-		t.is(result.files.length, 3);
+		t.is(result.files.length, 4);
 		t.is(result.files[0]?.display_name, 'Lecture.mp4');
 		t.is(result.files[0]?.url, 'https://media.test.edu/lecture.mp4');
 		t.is(result.files[0]?.size, 4);
 		t.is(result.files[0]?.folder_id, -7);
 		t.is(result.files[1]?.display_name, 'Movie.mp4');
 		t.is(result.files[2]?.url, 'https://vod.test.edu/videos/screen.mp4');
-		t.is(result.folders[0]?.files_count, 3);
+		t.is(result.files[3]?.url, 'https://media.vendor.net/lecture.mp4');
+		t.is(result.folders[0]?.files_count, 4);
 		t.is(result.folders[0]?.id, -7);
 		t.is(
 			buildFolderPaths([
